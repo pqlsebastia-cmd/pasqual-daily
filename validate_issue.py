@@ -54,7 +54,7 @@ def check_records(stories, issue_date=None):
             E.append(f"{who}: Google News link; link the original article")
         if p.scheme not in ("http", "https") or p.path in ("", "/"):
             E.append(f"{who}: URL is not an article link")
-        key = p.netloc + p.path.rstrip("/")
+        key = norm(u)  # keeps the video id for YouTube links
         if key in seen: E.append(f"{who}: duplicate URL in this issue")
         seen.add(key)
         if sec == "B" and s.get("family") == "Disney": E.append(f"{who}: #Disney in section B")

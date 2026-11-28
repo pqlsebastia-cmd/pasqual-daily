@@ -27,6 +27,7 @@ so a scheduler can tell a broken run from a quiet news day.
 """
 
 import argparse
+import base64
 import html
 import json
 import os
@@ -38,7 +39,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.error import HTTPError
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
@@ -496,6 +497,61 @@ def article_excerpt(url):
     return p.meta[:400], (p.art_ps or p.all_ps)[:10]
 
 
+GNEWS_MAX = 80  # Google News links resolved per run (fresh items only)
+
+
+def resolve_gnews(url):
+    """Turn a news.google.com/rss/articles/<id> link into the publisher's article URL, or None."""
+    m = re.search(r"/articles/([A-Za-z0-9_-]+)", url)
+    if not m:
+        return None
+    gid = m.group(1)
+    # Older ids carry the URL inside the base64 payload.
+    try:
+        raw = base64.urlsafe_b64decode(gid + "=" * (-len(gid) % 4))
+        hit = re.search(rb"https?://[^\x00-\x20\x7f-\xff\"]+", raw)
+        if hit and b"news.google" not in hit.group(0):
+            return hit.group(0).decode("ascii", "ignore")
+    except Exception:
+        pass
+    # Newer ids: read the signature from the article page, then ask Google's decoding endpoint.
+    page = fetch(f"https://news.google.com/rss/articles/{gid}", tries=2).decode("utf-8", "replace")
+    sg = re.search(r'data-n-a-sg="([^"]+)"', page)
+    ts = re.search(r'data-n-a-ts="([^"]+)"', page)
+    if not (sg and ts):
+        return None
+    inner = json.dumps(["garturlreq", [["X", "X", ["X", "X"], None, None, 1, 1, "US:en", None, 1, None, None, None,
+                                         None, None, 0, 1], "X", "X", 1, [1, 1, 1], 1, 1, None, 0, 0, None, 0],
+                        gid, int(ts.group(1)), sg.group(1)])
+    body = "f.req=" + quote(json.dumps([[["Fbv4je", inner, None, "generic"]]]))
+    req = Request("https://news.google.com/_/DotsSplashUi/data/batchexecute", data=body.encode(),
+                  headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"})
+    with urlopen(req, timeout=TIMEOUT) as resp:
+        txt = resp.read(200_000).decode("utf-8", "replace")
+    hit = re.search(r'\[\\"garturlres\\",\\"(https?://.+?)\\"', txt)
+    return hit.group(1).encode().decode("unicode_escape") if hit else None
+
+
+def resolve_gnews_links(cands):
+    """Replace Google News redirects on fresh items with the original article link, so the run can read and link it."""
+    todo = [c for c in cands if "news.google.com" in c["url"] and c["age_hours"] <= EXCERPT_HOURS]
+    todo.sort(key=lambda c: (not c.get("villarreal"), not c.get("must_account"), c["age_hours"]))
+    done = 0
+    for c in todo[:GNEWS_MAX]:
+        try:
+            real = resolve_gnews(c["url"])
+        except Exception as exc:
+            c["resolve_error"] = str(exc)[:80]
+            real = None
+        time.sleep(0.6)  # stay under Google's rate limit
+        if real and "news.google.com" not in real:
+            c["google_news_url"], c["url"] = c["url"], strip_tracking(real)
+            if str(c.get("note", "")).startswith("Google News link"):
+                c["note"] = "Original article link resolved from Google News"
+            done += 1
+    return done, len(todo)
+
+
 def add_excerpts(cands):
     """Fetch article pages for fresh items so the daily run can write real takes without opening pages itself."""
     todo = [c for c in cands if c["age_hours"] <= EXCERPT_HOURS and "news.google.com" not in c["url"]
@@ -697,6 +753,7 @@ def write_outputs(results, out_dir, now, hours):
             c["villarreal"] = True
             if c["age_hours"] <= MATCH_HOURS and SCORE_RE.search(c["title"]):
                 c["match_result"] = True
+    gn_done, gn_tried = resolve_gnews_links(cands)
     got, tried = add_excerpts(cands)
     counts = {s: sum(r["status"] == s for r in results) for s in ("reached", "partial", "stale", "needs_fetch", "failed")}
 
@@ -713,7 +770,7 @@ def write_outputs(results, out_dir, now, hours):
     lines = [f"# Coverage {day}", "",
              f"Window: {hours}h. Items kept: {len(cands)}. Outlets: {len(results)}. "
              f"Reached {counts['reached']}, partial {counts['partial']}, stale {counts['stale']}, needs_fetch {counts['needs_fetch']}, "
-             f"failed {counts['failed']}. Article excerpts: {got} of {tried} fresh items "
+             f"failed {counts['failed']}. Google News links resolved: {gn_done} of {gn_tried}. Article excerpts: {got} of {tried} fresh items "
              f"(items within {EXCERPT_HOURS}h). Priority items to use or explain (Blooloop, IAAPA, "
              f"within {PRIORITY_HOURS}h): {sum(1 for c in cands if c.get('must_account'))}. Villarreal items: "
              f"{sum(1 for c in cands if c.get('villarreal'))}, match results within {MATCH_HOURS}h: "
