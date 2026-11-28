@@ -156,7 +156,7 @@ OUTLETS = [
     # so a Google News search covers match results, club news, injuries and transfer rumors from all outlets.
     {"name": "Villarreal (Google News)", "sections": "F", "google_news": True, "merge": True,
      "home": "https://news.google.com/search?q=Villarreal+CF",
-     "feeds": ["https://news.google.com/rss/search?q=%22Villarreal%22+when:1d&hl=es&gl=ES&ceid=ES:es",
+     "feeds": ["https://news.google.com/rss/search?q=%22Villarreal%22+(f%C3%BAtbol+OR+LaLiga+OR+Champions+OR+%22Villarreal+CF%22+OR+groguets+OR+Marcelino+OR+partido)+when:1d&hl=es&gl=ES&ceid=ES:es",
                "https://news.google.com/rss/search?q=Villarreal+(fichaje+OR+lesi%C3%B3n+OR+renovaci%C3%B3n+OR+rumor)+when:2d&hl=es&gl=ES&ceid=ES:es"]},
     {"name": "AS", "sections": "F", "home": "https://as.com/", "no_feed": True},  # advertises no feed
     {"name": "Mediterraneo", "sections": "F", "home": "https://www.elperiodicomediterraneo.com/",
@@ -497,7 +497,7 @@ def article_excerpt(url):
     return p.meta[:400], (p.art_ps or p.all_ps)[:10]
 
 
-GNEWS_MAX = 80  # Google News links resolved per run (fresh items only)
+GNEWS_MAX = 120  # Google News links resolved per run (fresh items only)
 
 
 def resolve_gnews(url):
@@ -535,15 +535,23 @@ def resolve_gnews(url):
 def resolve_gnews_links(cands):
     """Replace Google News redirects on fresh items with the original article link, so the run can read and link it."""
     todo = [c for c in cands if "news.google.com" in c["url"] and c["age_hours"] <= EXCERPT_HOURS]
-    todo.sort(key=lambda c: (not c.get("villarreal"), not c.get("must_account"), c["age_hours"]))
+    todo.sort(key=lambda c: c["age_hours"])
+    by_outlet = {}
+    for c in todo:
+        by_outlet.setdefault(c["outlet"], []).append(c)
+    order = []
+    while any(by_outlet.values()):  # round-robin so Villarreal, rumors and sim games all get resolved
+        for k in list(by_outlet):
+            if by_outlet[k]:
+                order.append(by_outlet[k].pop(0))
     done = 0
-    for c in todo[:GNEWS_MAX]:
+    for c in order[:GNEWS_MAX]:
         try:
             real = resolve_gnews(c["url"])
         except Exception as exc:
             c["resolve_error"] = str(exc)[:80]
             real = None
-        time.sleep(0.6)  # stay under Google's rate limit
+        time.sleep(0.4)  # stay under Google's rate limit
         if real and "news.google.com" not in real:
             c["google_news_url"], c["url"] = c["url"], strip_tracking(real)
             if str(c.get("note", "")).startswith("Google News link"):
