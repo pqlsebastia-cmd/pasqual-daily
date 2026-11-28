@@ -86,11 +86,12 @@ OUTLETS = [
      "feeds": ["https://orlandoparkstop.com/feed/"]},
     {"name": "Boardwalk Times", "sections": "A,C", "merge": True, "home": "https://boardwalkstoriesfromtheseashore.substack.com/",
      "feeds": ["https://boardwalkstoriesfromtheseashore.substack.com/feed",  # Substack often answers 403 to the scan
-               "https://news.google.com/rss/search?q=%22Boardwalk+Times%22+theme+park+when:3d&hl=en-US&gl=US&ceid=US:en"]},
+               "https://news.google.com/rss/search?q=site:boardwalkstoriesfromtheseashore.substack.com+when:7d&hl=en-US&gl=US&ceid=US:en"]},
     {"name": "Orlando Business Journal", "sections": "A,B", "home": "https://www.bizjournals.com/orlando/",
      "no_feed": True},  # blocks scripts (403)
-    {"name": "Inside Universal", "sections": "B,C", "home": "https://www.insideuniversal.net/",
-     "feeds": ["https://www.insideuniversal.net/feed/"]},
+    {"name": "Inside Universal", "sections": "B,C", "home": "https://www.insideuniversal.net/", "merge": True,
+     "feeds": ["https://www.insideuniversal.net/feed/",  # the feed is often broken; the search below is the fallback
+               "https://news.google.com/rss/search?q=site:insideuniversal.net+when:3d&hl=en-US&gl=US&ceid=US:en"]},
     {"name": "IAAPA news", "sections": "B", "home": "https://iaapa.org/news/latestnews", "priority": True,
      "feeds": ["https://iaapa.org/rss.xml"]},
     {"name": "EuroAmusement Professional", "sections": "B", "home": "https://www.eap-magazin.de/",
@@ -707,6 +708,10 @@ def scan_outlet(outlet, now, hours):
                     it["feed"] = feed_url.rsplit("/", 1)[-1].replace(".rss", "")
                     merged.append(it)
         if not merged:
+            if not errors:  # feeds answered but had nothing: quiet, not broken
+                res["status"], res["error"] = "stale", "feeds reached, no items"
+                res["feed_url"] = f"{len(used)}/{len(candidates)} feeds: " + ", ".join(used)
+                return res
             res["error"] = "; ".join(errors[-3:])
             return res
         res["feed_url"] = f"{len(used)}/{len(candidates)} feeds: " + ", ".join(used)
