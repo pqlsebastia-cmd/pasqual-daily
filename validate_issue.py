@@ -192,9 +192,13 @@ def check_scan(data, stories, cands, issue_date):
     if matches:
         result_story = any(SCORE.search((s.get("headline") or "") + " " + (s.get("take") or "")) for s in vcf)
         repeat_ok = any((skipped.get(norm(c["url"]), {}).get("reason") or "").lower().startswith("repeat:") for c in matches)
+        # a reindexed old result or another club's match can be flagged; every flagged item explained as such is fine
+        repeat_ok = repeat_ok or all((skipped.get(norm(c["url"]), {}).get("reason") or "").lower().startswith(("repeat:", "not relevant:"))
+                                     for c in matches)
         if not result_story and not repeat_ok:
             E.append("Villarreal played: the scan has a match result from the last 24h but no ⚽ story gives the score "
-                     "(or list the match in skipped as 'repeat: <date> #<n>' if an earlier live issue ran it)")
+                     "(or list the match in skipped as 'repeat: <date> #<n>' if an earlier live issue ran it, or every flagged item "
+                     "as 'not relevant: <old match / other team>')")
     elif any(c.get("villarreal") and c["age_hours"] <= 30 for c in cands) and not has_vcf and not data.get("villarreal_note"):
         E.append("Villarreal news in the scan within 30h but no ⚽ story and no villarreal_note explaining why")
     by_url = {norm(c["url"]): c for c in cands}
