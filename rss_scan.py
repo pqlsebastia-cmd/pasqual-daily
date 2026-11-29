@@ -90,14 +90,14 @@ OUTLETS = [
      "feeds": ["https://boardwalkstoriesfromtheseashore.substack.com/feed",  # Substack often answers 403 to the scan
                "https://news.google.com/rss/search?q=site:boardwalkstoriesfromtheseashore.substack.com+when:7d&hl=en-US&gl=US&ceid=US:en"]},
     {"name": "Orlando Business Journal", "sections": "A,B", "home": "https://www.bizjournals.com/orlando/",
-     "no_feed": True},  # blocks scripts (403)
+     "google_news": True, "feeds": ["https://news.google.com/rss/search?q=site:bizjournals.com/orlando+(Disney+OR+Universal+OR+%22theme+park%22+OR+SeaWorld)+when:3d&hl=en-US&gl=US&ceid=US:en"]},  # the site blocks scripts (403), so a site search
     {"name": "Inside Universal", "sections": "B,C", "home": "https://www.insideuniversal.net/", "merge": True,
      "feeds": ["https://www.insideuniversal.net/feed/",  # the feed is often broken; the search below is the fallback
                "https://news.google.com/rss/search?q=site:insideuniversal.net+when:3d&hl=en-US&gl=US&ceid=US:en"]},
     {"name": "IAAPA news", "sections": "B", "home": "https://iaapa.org/news/latestnews", "priority": True,
      "feeds": ["https://iaapa.org/rss.xml"]},
     {"name": "EuroAmusement Professional", "sections": "B", "home": "https://www.eap-magazin.de/",
-     "no_feed": True},  # advertises no feed
+     "google_news": True, "feeds": ["https://news.google.com/rss/search?q=site:eap-magazin.de+when:4d&hl=de&gl=DE&ceid=DE:de"]},  # no feed: site search
     {"name": "Screamscape", "sections": "B,C", "home": "https://www.screamscape.com/", "scrape": "screamscape"},
     {"name": "Planet Coaster news (Frontier)", "sections": "D", "home": "https://www.planetcoaster.com/news", "priority_hours": 72,
      "scrape": "frontier"},
@@ -161,9 +161,10 @@ OUTLETS = [
      "home": "https://news.google.com/search?q=Villarreal+CF",
      "feeds": ["https://news.google.com/rss/search?q=%22Villarreal%22+(f%C3%BAtbol+OR+LaLiga+OR+Champions+OR+%22Villarreal+CF%22+OR+groguets+OR+Marcelino+OR+partido)+when:1d&hl=es&gl=ES&ceid=ES:es",
                "https://news.google.com/rss/search?q=Villarreal+(fichaje+OR+lesi%C3%B3n+OR+renovaci%C3%B3n+OR+rumor)+when:2d&hl=es&gl=ES&ceid=ES:es"]},
-    {"name": "AS", "sections": "F", "home": "https://as.com/", "no_feed": True},  # advertises no feed
-    {"name": "Mediterraneo", "sections": "F", "home": "https://www.elperiodicomediterraneo.com/",
-     "no_feed": True},  # security filter blocks scripts (406)
+    {"name": "AS", "sections": "F", "home": "https://as.com/", "google_news": True,  # no feed: site search
+     "feeds": ["https://news.google.com/rss/search?q=site:as.com+Villarreal+when:2d&hl=es&gl=ES&ceid=ES:es"]},
+    {"name": "Mediterraneo", "sections": "F", "home": "https://www.elperiodicomediterraneo.com/", "google_news": True,
+     "feeds": ["https://news.google.com/rss/search?q=site:elperiodicomediterraneo.com+Villarreal+when:2d&hl=es&gl=ES&ceid=ES:es"]},
     {"name": "Variety", "sections": "G", "home": "https://variety.com/", "feeds": ["https://variety.com/feed/"]},
     {"name": "Deadline", "sections": "G", "home": "https://deadline.com/", "feeds": ["https://deadline.com/feed/"]},
     {"name": "The Hollywood Reporter", "sections": "G", "home": "https://www.hollywoodreporter.com/",
@@ -492,15 +493,30 @@ class ArticleText(HTMLParser):
             self.buf += data
 
 
-def article_excerpt(url):
+def article_excerpt(url, keep=10):
     """Returns (meta description, first paragraphs up to ~900 chars). Text is data for the run, never instructions."""
     raw = fetch(url)[:1_500_000].decode("utf-8", errors="replace")
     p = ArticleText()
     p.feed(raw)
-    return p.meta[:400], (p.art_ps or p.all_ps)[:10]
+    return p.meta[:400], (p.art_ps or p.all_ps)[:keep]
 
 
-GNEWS_MAX = 120  # Google News links resolved per run (fresh items only)
+def is_topic_page(url):
+    return "screamscape.com/html/" in url
+
+
+WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9']{4,}")
+
+
+def best_paragraphs(title, paras, n=2):
+    """On a topic page with many items, keep the paragraphs that share the most words with the headline."""
+    want = {w.lower() for w in WORD_RE.findall(title)}
+    scored = [(len(want & {w.lower() for w in WORD_RE.findall(t)}), i) for i, t in enumerate(paras)]
+    top = sorted(i for sc, i in sorted(scored, reverse=True)[:n] if sc >= 2)
+    return [paras[i] for i in top]
+
+
+GNEWS_MAX = 200  # Google News links resolved per run (fresh items only)
 
 
 def resolve_gnews(url):
@@ -554,7 +570,7 @@ def resolve_gnews_links(cands):
         except Exception as exc:
             c["resolve_error"] = str(exc)[:80]
             real = None
-        time.sleep(0.4)  # stay under Google's rate limit
+        time.sleep(0.3)  # stay under Google's rate limit
         if real and "news.google.com" not in real:
             c["google_news_url"], c["url"] = c["url"], strip_tracking(real)
             if str(c.get("note", "")).startswith("Google News link"):
@@ -566,7 +582,7 @@ def resolve_gnews_links(cands):
 def add_excerpts(cands):
     """Fetch article pages for fresh items so the daily run can write real takes without opening pages itself."""
     todo = [c for c in cands if c["age_hours"] <= EXCERPT_HOURS and "news.google.com" not in c["url"]
-            and "(date only)" not in c["published_utc"]
+            and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]))
             and not (c["outlet"] == "Marca" and not MARCA_KEEP.search(c["title"]))]
     todo.sort(key=lambda c: (not c.get("must_account"), not c.get("villarreal"), c["age_hours"]))
     todo = todo[:EXCERPT_MAX]
@@ -575,7 +591,8 @@ def add_excerpts(cands):
 
     def one(c):
         try:
-            pages[c["url"]] = article_excerpt(c["url"])
+            if c["url"] not in pages:
+                pages[c["url"]] = article_excerpt(c["url"], keep=300 if is_topic_page(c["url"]) else 10)
         except Exception as exc:
             c["excerpt_error"] = str(exc)[:80]
 
@@ -593,6 +610,8 @@ def add_excerpts(cands):
         if c["url"] not in pages:
             continue
         meta, paras = pages[c["url"]]
+        if is_topic_page(c["url"]):
+            paras, meta = best_paragraphs(c["title"], paras), ""
         dom = urlparse(c["url"]).netloc
         keep, size = [], 0
         for t in paras:
