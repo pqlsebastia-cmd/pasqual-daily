@@ -579,6 +579,7 @@ def resolve_gnews_links(cands):
 def add_excerpts(cands):
     """Fetch article pages for fresh items so the daily run can write real takes without opening pages itself."""
     todo = [c for c in cands if c["age_hours"] <= EXCERPT_HOURS and "news.google.com" not in c["url"]
+            and not re.search(r"youtube\.com|youtu\.be", c["url"])  # YouTube answers 429; the feed description is used
             and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]))
             and not (c["outlet"] == "Marca" and not MARCA_KEEP.search(c["title"]))]
     todo.sort(key=lambda c: (not c.get("must_account"), not c.get("villarreal"),
@@ -627,6 +628,13 @@ def add_excerpts(cands):
             got += 1
         else:
             c["excerpt_error"] = "no article text found"
+    # Forum posts and videos: the feed's own description is the readable text.
+    for c in cands:
+        if c["age_hours"] <= EXCERPT_HOURS and not c.get("excerpt") and len(c.get("summary") or "") >= 60:
+            c["excerpt"] = c["summary"][:1000]
+            c["excerpt_source"] = "feed description (post or video text)"
+            c.pop("excerpt_error", None)
+            got += 1
     return got, len(todo)
 
 
