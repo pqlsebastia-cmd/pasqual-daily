@@ -58,7 +58,9 @@ PRIORITY_HOURS = 30      # priority outlets (Blooloop, IAAPA): every item this f
 VILLARREAL_RE = re.compile(r"villarreal|submarino groguet|groguets|estadio de la cer[aá]mica", re.I)
 BOILER_RE = re.compile(r"^(for [\w .&'-]{2,30} fans\.|want to bookmark|this is read by an automated voice|sign up|subscribe)"
                        r"|has over \d+ years'? experience|graduated from the university", re.I)
-SCORE_RE = re.compile(r"\b\d{1,2}\s?[-–]\s?\d{1,2}\b|\b(vence|gana|cae|pierde|empata|golea|remonta|derrota|victoria|empate|resumen|cr[oó]nica)\b", re.I)
+SCORE_RE = re.compile(r"(?<![\d/-])\b\d{1,2}\s?[-–]\s?\d{1,2}\b(?!\s?[-–/]\s?\d)|\b(vence|gana|cae|pierde|empata|golea|remonta|derrota|victoria|empate|resumen|cr[oó]nica)\b", re.I)
+NOT_MATCH_RE = re.compile(r"pron[oó]stico|previa|apuestas|cuotas|d[oó]nde ver|alineaciones|preview|prediction|odds|"
+                          r"alev[ií]n|infantil|cadete|benjam[ií]n|villarreal cf \W?c\W|villarreal c\b", re.I)
 EXCERPT_HOURS = 48       # article pages fetched for an excerpt when the item is this fresh
 EXCERPT_MAX = 340        # cap on article fetches per run
 COMMON_FEED_PATHS = ["/feed/", "/feed", "/rss", "/rss.xml", "/atom.xml", "/index.xml"]
@@ -764,7 +766,8 @@ def write_outputs(results, out_dir, now, hours):
     for c in cands:  # Villarreal club news from any outlet; a match result inside 30h must make the issue
         if VILLARREAL_RE.search(c["title"]) or "Villarreal (Google News)" in c["outlet"]:
             c["villarreal"] = True
-            if c["age_hours"] <= MATCH_HOURS and SCORE_RE.search(c["title"]):
+            if (c["age_hours"] <= MATCH_HOURS and SCORE_RE.search(c["title"]) and VILLARREAL_RE.search(c["title"])
+                    and not NOT_MATCH_RE.search(c["title"])):
                 c["match_result"] = True
     gn_done, gn_tried = resolve_gnews_links(cands)
     got, tried = add_excerpts(cands)
