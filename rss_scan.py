@@ -62,7 +62,7 @@ SCORE_RE = re.compile(r"(?<![\d/-])\b\d{1,2}\s?[-–]\s?\d{1,2}\b(?!\s?[-–/]\s
 NOT_MATCH_RE = re.compile(r"pron[oó]stico|previa|apuestas|cuotas|d[oó]nde ver|alineaciones|preview|prediction|odds|"
                           r"alev[ií]n|infantil|cadete|benjam[ií]n|villarreal cf \W?c\W|villarreal c\b", re.I)
 EXCERPT_HOURS = 48       # article pages fetched for an excerpt when the item is this fresh
-EXCERPT_MAX = 340        # cap on article fetches per run
+EXCERPT_MAX = 450        # cap on article fetches per run
 COMMON_FEED_PATHS = ["/feed/", "/feed", "/rss", "/rss.xml", "/atom.xml", "/index.xml"]
 
 # sections: A Disney Parks, B Industry, C Rumors, D Sim/Gaming, E Tech, F F1/Villarreal, G Film/TV
@@ -161,10 +161,7 @@ OUTLETS = [
      "home": "https://news.google.com/search?q=Villarreal+CF",
      "feeds": ["https://news.google.com/rss/search?q=%22Villarreal%22+(f%C3%BAtbol+OR+LaLiga+OR+Champions+OR+%22Villarreal+CF%22+OR+groguets+OR+Marcelino+OR+partido)+when:1d&hl=es&gl=ES&ceid=ES:es",
                "https://news.google.com/rss/search?q=Villarreal+(fichaje+OR+lesi%C3%B3n+OR+renovaci%C3%B3n+OR+rumor)+when:2d&hl=es&gl=ES&ceid=ES:es"]},
-    {"name": "AS", "sections": "F", "home": "https://as.com/", "google_news": True,  # no feed: site search
-     "feeds": ["https://news.google.com/rss/search?q=site:as.com+Villarreal+when:2d&hl=es&gl=ES&ceid=ES:es"]},
-    {"name": "Mediterraneo", "sections": "F", "home": "https://www.elperiodicomediterraneo.com/", "google_news": True,
-     "feeds": ["https://news.google.com/rss/search?q=site:elperiodicomediterraneo.com+Villarreal+when:2d&hl=es&gl=ES&ceid=ES:es"]},
+    # AS and Mediterraneo: covered by the Villarreal search above (site searches flooded the scan).
     {"name": "Variety", "sections": "G", "home": "https://variety.com/", "feeds": ["https://variety.com/feed/"]},
     {"name": "Deadline", "sections": "G", "home": "https://deadline.com/", "feeds": ["https://deadline.com/feed/"]},
     {"name": "The Hollywood Reporter", "sections": "G", "home": "https://www.hollywoodreporter.com/",
@@ -584,7 +581,8 @@ def add_excerpts(cands):
     todo = [c for c in cands if c["age_hours"] <= EXCERPT_HOURS and "news.google.com" not in c["url"]
             and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]))
             and not (c["outlet"] == "Marca" and not MARCA_KEEP.search(c["title"]))]
-    todo.sort(key=lambda c: (not c.get("must_account"), not c.get("villarreal"), c["age_hours"]))
+    todo.sort(key=lambda c: (not c.get("must_account"), not c.get("villarreal"),
+                             not any(x in c.get("sections", "") for x in ("C", "D")), c["age_hours"]))
     todo = todo[:EXCERPT_MAX]
 
     pages = {}
