@@ -60,7 +60,7 @@ BOILER_RE = re.compile(r"^(for [\w .&'-]{2,30} fans\.|want to bookmark|this is r
                        r"|has over \d+ years'? experience|graduated from the university", re.I)
 SCORE_RE = re.compile(r"(?<![\d/-])\b\d{1,2}\s?[-–]\s?\d{1,2}\b(?!\s?[-–/]\s?\d)|\b(vence|gana|cae|pierde|empata|golea|remonta|derrota|victoria|empate|resumen|cr[oó]nica)\b", re.I)
 NOT_MATCH_RE = re.compile(r"pron[oó]stico|previa|apuestas|cuotas|d[oó]nde ver|alineaciones|preview|prediction|odds|"
-                          r"alev[ií]n|infantil|cadete|benjam[ií]n|villarreal cf \W?c\W|villarreal c\b", re.I)
+                          r"alev[ií]n|infantil|cadete|benjam[ií]n|juvenil|villarreal cf \W?c\W|villarreal c\b", re.I)
 EXCERPT_HOURS = 48       # article pages fetched for an excerpt when the item is this fresh
 EXCERPT_MAX = 450        # cap on article fetches per run
 COMMON_FEED_PATHS = ["/feed/", "/feed", "/rss", "/rss.xml", "/atom.xml", "/index.xml"]
@@ -634,7 +634,6 @@ def add_excerpts(cands):
             c["excerpt"] = c["summary"][:1000]
             c["excerpt_source"] = "feed description (post or video text)"
             c.pop("excerpt_error", None)
-            got += 1
     return got, len(todo)
 
 
