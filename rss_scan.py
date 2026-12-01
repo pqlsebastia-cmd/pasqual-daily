@@ -88,6 +88,7 @@ OUTLETS = [
      "feeds": ["https://orlandoparkstop.com/feed/"]},
     {"name": "Boardwalk Times", "sections": "A,C", "merge": True, "home": "https://boardwalkstoriesfromtheseashore.substack.com/",
      "feeds": ["https://boardwalkstoriesfromtheseashore.substack.com/feed",  # Substack often answers 403 to the scan
+               "https://boardwalkstoriesfromtheseashore.substack.com/api/v1/archive?sort=new&limit=12",
                "https://news.google.com/rss/search?q=site:boardwalkstoriesfromtheseashore.substack.com+when:7d&hl=en-US&gl=US&ceid=US:en"]},
     {"name": "Orlando Business Journal", "sections": "A,B", "home": "https://www.bizjournals.com/orlando/",
      "google_news": True, "feeds": ["https://news.google.com/rss/search?q=site:bizjournals.com/orlando+(Disney+OR+Universal+OR+%22theme+park%22+OR+SeaWorld)+when:3d&hl=en-US&gl=US&ceid=US:en"]},  # the site blocks scripts (403), so a site search
@@ -125,7 +126,8 @@ OUTLETS = [
      "feeds": ["https://www.youtube.com/feeds/videos.xml?channel_id=UCy9i4O3Bvdc5fHG6LgtnP5g"]},
     # Rumor Watch: X/Twitter cannot be read by the scan, so these cover the same people and threads.
     {"name": "Scott Gustin", "sections": "A,C", "merge": True, "home": "https://scottgustin.substack.com/",
-     "feeds": ["https://bsky.app/profile/scottgustin.com/rss", "https://scottgustin.substack.com/feed"]},
+     "feeds": ["https://bsky.app/profile/scottgustin.com/rss", "https://scottgustin.substack.com/feed",
+              "https://scottgustin.substack.com/api/v1/archive?sort=new&limit=12"]},
     {"name": "WDWMagic forums", "sections": "A,C", "home": "https://forums.wdwmagic.com/",
      "title_filter": r"rumou?r|tracker|announc|permit|construction|coming|replac|clos|new |land\b|attraction|ride|coaster|"
                      r"Magic Kingdom|EPCOT|Hollywood Studios|Animal Kingdom|Disneyland|California Adventure|Universal|"
@@ -284,8 +286,20 @@ def clean_text(raw):
 DATE_PRIORITY = {"published": 0, "pubdate": 0, "issued": 1, "date": 1, "updated": 2, "modified": 2}
 
 
+def parse_substack_api(raw):
+    """Substack's archive API (JSON) as feed items: used when the RSS feed is blocked."""
+    items = []
+    for p in json.loads(raw)[:20]:
+        if p.get("title") and p.get("canonical_url"):
+            items.append({"title": " ".join(p["title"].split()), "url": p["canonical_url"],
+                          "published": p.get("post_date") or "", "summary": clean_text(p.get("subtitle") or p.get("description") or "")[:600]})
+    return items
+
+
 def parse_feed(xml_bytes):
     """Returns a list of {title, url, published} from an RSS 2.0, RSS 1.0 or Atom feed."""
+    if xml_bytes.lstrip()[:1] == b"[":
+        return parse_substack_api(xml_bytes)
     try:
         root = ET.fromstring(xml_bytes)
     except ET.ParseError:
