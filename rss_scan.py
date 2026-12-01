@@ -88,7 +88,6 @@ OUTLETS = [
      "feeds": ["https://orlandoparkstop.com/feed/"]},
     {"name": "Boardwalk Times", "sections": "A,C", "merge": True, "home": "https://boardwalkstoriesfromtheseashore.substack.com/",
      "feeds": ["https://boardwalkstoriesfromtheseashore.substack.com/feed",  # Substack often answers 403 to the scan
-               "https://boardwalkstoriesfromtheseashore.substack.com/api/v1/archive?sort=new&limit=12",
                "https://news.google.com/rss/search?q=site:boardwalkstoriesfromtheseashore.substack.com+when:7d&hl=en-US&gl=US&ceid=US:en"]},
     {"name": "Orlando Business Journal", "sections": "A,B", "home": "https://www.bizjournals.com/orlando/",
      "google_news": True, "feeds": ["https://news.google.com/rss/search?q=site:bizjournals.com/orlando+(Disney+OR+Universal+OR+%22theme+park%22+OR+SeaWorld)+when:3d&hl=en-US&gl=US&ceid=US:en"]},  # the site blocks scripts (403), so a site search
@@ -126,8 +125,7 @@ OUTLETS = [
      "feeds": ["https://www.youtube.com/feeds/videos.xml?channel_id=UCy9i4O3Bvdc5fHG6LgtnP5g"]},
     # Rumor Watch: X/Twitter cannot be read by the scan, so these cover the same people and threads.
     {"name": "Scott Gustin", "sections": "A,C", "merge": True, "home": "https://scottgustin.substack.com/",
-     "feeds": ["https://bsky.app/profile/scottgustin.com/rss", "https://scottgustin.substack.com/feed",
-              "https://scottgustin.substack.com/api/v1/archive?sort=new&limit=12"]},
+     "feeds": ["https://bsky.app/profile/scottgustin.com/rss", "https://scottgustin.substack.com/feed"]},
     {"name": "WDWMagic forums", "sections": "A,C", "home": "https://forums.wdwmagic.com/",
      "title_filter": r"rumou?r|tracker|announc|permit|construction|coming|replac|clos|new |land\b|attraction|ride|coaster|"
                      r"Magic Kingdom|EPCOT|Hollywood Studios|Animal Kingdom|Disneyland|California Adventure|Universal|"
