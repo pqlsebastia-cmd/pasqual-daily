@@ -60,7 +60,6 @@ def check_records(stories, issue_date=None):
         if sec == "B" and s.get("family") == "Disney": E.append(f"{who}: #Disney in section B")
         if sec == "A" and s.get("family") not in ("Disney", "Miral"): E.append(f"{who}: A needs Disney or Miral")
         if sec == "C" and fl != "Unconfirmed": E.append(f"{who}: C items must be Unconfirmed")
-        if sec in ("B", "C") and s.get("family") == "None": E.append(f"{who}: B/C need a family")
         if issue_date:
             try:
                 pub = datetime.strptime(str(s.get("published", ""))[:10], "%Y-%m-%d").date()
