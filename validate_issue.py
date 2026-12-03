@@ -75,8 +75,12 @@ def check_records(stories, issue_date=None):
     for k in MAX:
         n = sum(1 for s in stories if s.get("section") == k)
         if n > MAX[k]: E.append(f"section {k}: {n} stories, max {MAX[k]}")
-    if sum(1 for s in stories if s.get("section") == "C" and s.get("family") == "Disney") > 3:
-        E.append("section C: more than 3 Disney rumors")
+    c_dis = sum(1 for s in stories if s.get("section") == "C" and s.get("family") == "Disney")
+    c_all = sum(1 for s in stories if s.get("section") == "C")
+    # 3 Disney rumors normally; up to 5 only on thin days when the rest of C cannot reach the minimum of 5
+    cap = 5 if c_all - c_dis < 2 else 3
+    if c_dis > cap:
+        E.append(f"section C: {c_dis} Disney rumors, max {cap} (5 only when C has fewer than 2 non-Disney rumors)")
     e_items = [s for s in stories if s.get("section") == "E"]
     if any(s["emoji"] == "🍏" for s in e_items) and e_items[0]["emoji"] != "🍏":
         E.append("section E: an Apple story exists but does not lead")
