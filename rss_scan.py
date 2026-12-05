@@ -123,6 +123,11 @@ OUTLETS = [
     # Park news creators: leads for A and B only (reveals, construction), not a rumor source. Link the written source when one exists.
     {"name": "Theme Park Stop (YouTube, Alicia Stella)", "sections": "A,B,C", "home": "https://www.youtube.com/@ThemeParkStop",
      "feeds": ["https://www.youtube.com/feeds/videos.xml?channel_id=UCy9i4O3Bvdc5fHG6LgtnP5g"]},
+    # DigitalDan's weekly recap, TPWITP (This Past Week in Theme Parks). Pasqual asked for every episode to be reviewed,
+    # so it must be used or explained for 72h after it drops. The channel ID is looked up from the handle at scan time.
+    {"name": "DigitalDan TPWITP (YouTube)", "sections": "A,B,C", "home": "https://www.youtube.com/@DigitalDan",
+     "youtube": ["DigitalDan"], "priority_hours": 72,
+     "title_filter": r"TPWITP|past\s+week\s+in\s+theme\s+parks"},
     # Rumor Watch: X/Twitter cannot be read by the scan, so these cover the same people and threads.
     {"name": "Scott Gustin", "sections": "A,C", "merge": True, "home": "https://scottgustin.substack.com/",
      "feeds": ["https://bsky.app/profile/scottgustin.com/rss", "https://scottgustin.substack.com/feed"]},
