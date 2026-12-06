@@ -525,7 +525,7 @@ def best_paragraphs(title, paras, n=2):
     return [paras[i] for i in top]
 
 
-GNEWS_MAX = 200  # Google News links resolved per run (fresh items only)
+GNEWS_MAX = 400  # Google News links resolved per run (fresh items only); 200 left ~30 Villarreal links unresolved daily
 
 
 def resolve_gnews(url):

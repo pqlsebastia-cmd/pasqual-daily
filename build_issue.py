@@ -35,6 +35,7 @@ SECTIONS = {  # name, color, minimum
     "E": ("Tech", "#2D3E4C", 2), "F": ("F1 / Villarreal", "#B0182F", 2), "G": ("Film / TV", "#9C7A2E", 2),
 }
 TAGGED = {"A": "family", "B": "both", "C": "both"}
+CLAUDE_PAGE = "https://claude.ai/artifact/DhDpqbUmCzqYgFbem9WpDV"  # today's issue with Save buttons (build_page.py)
 T = 'role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"'
 e = html.escape
 
@@ -167,7 +168,8 @@ def build(data):
         f'<div style="font-family:{SANS};font-size:12px;line-height:18px;color:#5F676D;">'
         f'<p style="margin:0 0 8px 0;"><b style="color:#111417;">Stories per section:</b> {counts}</p>{cov}'
         f'<div style="border-top:1px solid #E6E2DA;margin-top:10px;padding-top:10px;color:#111417;">'
-        f'Save stories in your Newsletter Inbox chat, for example "save 3, 7".</div></div></td></tr>'
+        f'<a href="{CLAUDE_PAGE}" style="color:#0F6E78;font-weight:700;">Save stories on today\'s page &#8594;</a> '
+        f'or in your Newsletter Inbox chat, for example "save 3, 7".</div></div></td></tr>'
         f'</table></td></tr></table></body></html>')
     text = [f"PASQUAL DAILY - {data['date']}" + (" (TEST)" if data.get("test") else ""), ""]
     for k in SECTIONS:
