@@ -385,6 +385,7 @@ class ScreamscapeParser(HTMLParser):
         self.done = False
         self.items = []
         self.undated = 0  # headline links seen before any date line: a sign the date format changed
+        self.undated_context = ""  # page text just before the first such link, to see the new date format
 
     def handle_starttag(self, tag, attrs):
         if self.done:
@@ -421,6 +422,8 @@ class ScreamscapeParser(HTMLParser):
             title = " ".join(a["text"].split())
             if not self.cur and a["href"] and len(title) > 40:
                 self.undated += 1
+                if not self.undated_context:
+                    self.undated_context = " ".join(self.buf.split())[-120:]
             if self.cur and a["href"] and len(title) > 15:
                 self.items.append({"title": title, "url": a["href"], "published": self.cur,
                                    "note": "topic page, not an article link; date is date-only"})
@@ -433,6 +436,7 @@ def scrape_screamscape(html_bytes, base_url):
         it["url"] = urljoin(base_url, it["url"])
     if p.items and p.undated >= 5:
         p.items[0]["undated_links"] = p.undated
+        p.items[0]["undated_context"] = p.undated_context
     return p.items
 
 
@@ -715,7 +719,9 @@ def scan_outlet(outlet, now, hours):
         res["feed_url"] = outlet["home"] + " (page scrape)"
         _keep(outlet, items, now, hours, res, extra_note=True)
         if items[0].get("undated_links"):
-            res["page"] += f" ({items[0]['undated_links']} headline links above the first dated section: date format may have changed)"
+            ctx = re.sub(r"[|<>]", " ", items[0].get("undated_context") or "")
+            res["page"] += (f" ({items[0]['undated_links']} headline links above the first dated section: date format may "
+                            f"have changed; text before the first one: '{ctx}')")
         return res
 
     candidates = list(outlet.get("feeds", []))
