@@ -88,8 +88,10 @@ OUTLETS = [
      "feeds": ["https://attractionsmagazine.com/feed/"]},
     {"name": "Theme Park Insider", "sections": "A,B", "home": "https://www.themeparkinsider.com/",
      "feeds": ["https://www.themeparkinsider.com/news/rss.xml"]},
-    {"name": "ParkStop", "sections": "A,C", "home": "https://orlandoparkstop.com/",
-     "feeds": ["https://orlandoparkstop.com/feed/"]},
+    # ParkStop (Alicia Stella) posts articles only every week or two; day-to-day rumors go to Bluesky and the podcast.
+    {"name": "ParkStop", "sections": "A,C", "merge": True, "home": "https://orlandoparkstop.com/",
+     "feeds": ["https://orlandoparkstop.com/feed/", "https://bsky.app/profile/orlandoparkstop.com/rss",
+               "https://bsky.app/profile/alicia.social/rss", "https://feeds.simplecast.com/dU7VkD1_"]},
     {"name": "Boardwalk Times", "sections": "A,C", "merge": True, "home": "https://boardwalkstoriesfromtheseashore.substack.com/",
      "feeds": ["https://boardwalkstoriesfromtheseashore.substack.com/feed",  # Substack often answers 403 to the scan
                "https://news.google.com/rss/search?q=site:boardwalkstoriesfromtheseashore.substack.com+when:7d&hl=en-US&gl=US&ceid=US:en"]},
