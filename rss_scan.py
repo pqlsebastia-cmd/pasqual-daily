@@ -55,6 +55,10 @@ MIN_REACHED = 10
 MARCA_KEEP = re.compile(r"\bF1\b|f[oó]rmula 1|alonso|aston martin|villarreal", re.I)
 MATCH_HOURS = 24         # a Villarreal result this fresh must run; older results were in yesterday's issue
 PRIORITY_HOURS = 30      # priority outlets (Blooloop, IAAPA): every item this fresh must be used or explained
+# A title with only a result verb (no score) that is really about injuries, transfers or contracts is not a result.
+NON_RESULT_RE = re.compile(r"lesi[oó]n|lesiona|\bbajas?\b|hasta (el )?20\d\d|fichaje|renueva|renovaci[oó]n|contrato|"
+                           r"traspaso|cesi[oó]n|\bpierde a\b|\binjur|\btransfer", re.I)
+QUOTE_RE = re.compile(r"[“\"«][^”\"»]*[”\"»]")  # a score inside a quote ("ganaremos 4-0") is not a result
 VILLARREAL_RE = re.compile(r"villarreal|submarino groguet|groguets|estadio de la cer[aá]mica", re.I)
 BOILER_RE = re.compile(r"^(for [\w .&'-]{2,30} fans\.|want to bookmark|this is read by an automated voice|sign up|subscribe)"
                        r"|has over \d+ years'? experience|graduated from the university", re.I)
@@ -653,6 +657,8 @@ def _keep(outlet, items, now, hours, res, extra_note=False):
     """Filter items to the window and fill res. Date-only items sit at noon UTC of their day."""
     cutoff = now - timedelta(hours=hours)
     res["total_items"] = len(items)
+    dated = [it["published"] for it in items if it.get("published")]
+    res["newest"] = max(dated).strftime("%m-%d") if dated else ""
     title_re = re.compile(outlet["title_filter"], re.I) if outlet.get("title_filter") else None
     for it in items:
         if title_re and not title_re.search(it["title"]):
@@ -795,6 +801,19 @@ def dedupe(results):
     return sorted(by_url.values(), key=lambda x: x["age_hours"])
 
 
+def is_match_result(title):
+    """True for a title that reports a played match: a score outside quotes, or a result verb in a title
+    that is not about an injury, transfer or contract. Previews, betting and youth teams never count."""
+    if NOT_MATCH_RE.search(title):
+        return False
+    bare = QUOTE_RE.sub(" ", title)
+    hits = list(SCORE_RE.finditer(bare))
+    if any(not m.group(1) for m in hits):  # a score such as 3-1
+        return True
+    # only a verb such as "pierde" or "gana": a result unless the title is about an injury, transfer or contract
+    return bool(hits) and not NON_RESULT_RE.search(bare)
+
+
 def write_outputs(results, out_dir, now, hours):
     os.makedirs(out_dir, exist_ok=True)
     day = now.astimezone(PACIFIC).strftime("%Y-%m-%d")
@@ -802,8 +821,7 @@ def write_outputs(results, out_dir, now, hours):
     for c in cands:  # Villarreal club news from any outlet; a match result inside 30h must make the issue
         if VILLARREAL_RE.search(c["title"]) or "Villarreal (Google News)" in c["outlet"]:
             c["villarreal"] = True
-            if (c["age_hours"] <= MATCH_HOURS and SCORE_RE.search(c["title"]) and VILLARREAL_RE.search(c["title"])
-                    and not NOT_MATCH_RE.search(c["title"])):
+            if c["age_hours"] <= MATCH_HOURS and VILLARREAL_RE.search(c["title"]) and is_match_result(c["title"]):
                 c["match_result"] = True
     gn_done, gn_tried = resolve_gnews_links(cands)
     got, tried = add_excerpts(cands)
@@ -834,7 +852,8 @@ def write_outputs(results, out_dir, now, hours):
         elif r["status"] == "needs_fetch":
             note = "open page directly: " + r["page"]
         elif r["status"] == "stale":
-            note = f"nothing in window ({r['total_items']} older items); " + (r['feed_url'] if 'feeds:' in r.get('feed_url', '') else f"check page: {r['page']}")
+            newest = f", newest {r['newest']}" if r.get("newest") else ""
+            note = f"nothing in window ({r['total_items']} older items{newest}); " + (r['feed_url'] if 'feeds:' in r.get('feed_url', '') else f"check page: {r['page']}")
         else:
             note = r["feed_url"]
         lines.append(f"| {r['name']} | {r['sections']} | {r['status']} | {len(r['items'])} | {note} |")
