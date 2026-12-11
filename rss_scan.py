@@ -132,6 +132,12 @@ OUTLETS = [
     # Rumor Watch: X/Twitter cannot be read by the scan, so these cover the same people and threads.
     {"name": "Scott Gustin", "sections": "A,C", "merge": True, "home": "https://scottgustin.substack.com/",
      "feeds": ["https://bsky.app/profile/scottgustin.com/rss", "https://scottgustin.substack.com/feed"]},
+    # Original rumor reporters: they find the permits, aerials and insider reports that others rewrite.
+    {"name": "Original rumor reporters", "sections": "A,C", "merge": True, "home": "https://wdwnt.com/",
+     "title_filter": r"rumou?r|permit|filing|construction|aerial|refurb|demoli|leak|survey|testing|spotted|reported|"
+                     r"insider|plans?\b|hint|teas|closing|clos(ed|ure)|replac|new (ride|attraction|land)|expansion|project",
+     "feeds": ["https://wdwnt.com/feed/", "https://blogmickey.com/feed/", "https://www.micechat.com/feed/",
+               "https://dlpreport.com/en/feed/"]},
     {"name": "WDWMagic forums", "sections": "A,C", "home": "https://forums.wdwmagic.com/",
      "title_filter": r"rumou?r|tracker|announc|permit|construction|coming|replac|clos|new |land\b|attraction|ride|coaster|"
                      r"Magic Kingdom|EPCOT|Hollywood Studios|Animal Kingdom|Disneyland|California Adventure|Universal|"
