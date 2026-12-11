@@ -374,7 +374,7 @@ class ScreamscapeParser(HTMLParser):
     pages (one page per park or company), not to single articles. Text is accumulated across
     tags so a date split by <b> or <font> tags is still found. Parsing stops at the footer."""
 
-    DATE_RE = re.compile(r"News Updates?:\s*(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b")
+    DATE_RE = re.compile(r"News Updates?:\s*(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b", re.I)  # the site once typed "UpdatE"
     STOP_RE = re.compile(r"Previous Headlines|Copyright\s*©", re.I)
 
     def __init__(self):
