@@ -374,7 +374,7 @@ class ScreamscapeParser(HTMLParser):
     pages (one page per park or company), not to single articles. Text is accumulated across
     tags so a date split by <b> or <font> tags is still found. Parsing stops at the footer."""
 
-    DATE_RE = re.compile(r"News Updates?:\s*(\d{1,2})/(\d{1,2})/(\d{4})")
+    DATE_RE = re.compile(r"News Updates?:\s*(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b")
     STOP_RE = re.compile(r"Previous Headlines|Copyright\s*©", re.I)
 
     def __init__(self):
@@ -384,6 +384,7 @@ class ScreamscapeParser(HTMLParser):
         self.buf = ""
         self.done = False
         self.items = []
+        self.undated = 0  # headline links seen before any date line: a sign the date format changed
 
     def handle_starttag(self, tag, attrs):
         if self.done:
@@ -406,7 +407,8 @@ class ScreamscapeParser(HTMLParser):
             pass
         if m:
             try:
-                self.cur = datetime(int(m.group(3)), int(m.group(1)), int(m.group(2)), 12, tzinfo=timezone.utc)
+                year = int(m.group(3)) + (2000 if len(m.group(3)) == 2 else 0)
+                self.cur = datetime(year, int(m.group(1)), int(m.group(2)), 12, tzinfo=timezone.utc)
             except ValueError:
                 self.cur = None
             self.buf = self.buf[m.end():]
@@ -417,6 +419,8 @@ class ScreamscapeParser(HTMLParser):
             if self.done:
                 return
             title = " ".join(a["text"].split())
+            if not self.cur and a["href"] and len(title) > 40:
+                self.undated += 1
             if self.cur and a["href"] and len(title) > 15:
                 self.items.append({"title": title, "url": a["href"], "published": self.cur,
                                    "note": "topic page, not an article link; date is date-only"})
@@ -427,6 +431,8 @@ def scrape_screamscape(html_bytes, base_url):
     p.feed(html_bytes.decode("utf-8", errors="replace"))
     for it in p.items:
         it["url"] = urljoin(base_url, it["url"])
+    if p.items and p.undated >= 5:
+        p.items[0]["undated_links"] = p.undated
     return p.items
 
 
@@ -708,6 +714,8 @@ def scan_outlet(outlet, now, hours):
             return res
         res["feed_url"] = outlet["home"] + " (page scrape)"
         _keep(outlet, items, now, hours, res, extra_note=True)
+        if items[0].get("undated_links"):
+            res["page"] += f" ({items[0]['undated_links']} headline links above the first dated section: date format may have changed)"
         return res
 
     candidates = list(outlet.get("feeds", []))
