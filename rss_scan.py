@@ -108,10 +108,30 @@ OUTLETS = [
     {"name": "Planet Coaster news (Frontier)", "sections": "D", "home": "https://www.planetcoaster.com/news", "priority_hours": 72,
      "scrape": "frontier"},
     # Gaming: low volume, so every item in the window must be used or explained (priority_hours = full window).
+    # The title must name the game: Google News also returns general gaming sites that only mention these games
+    # in a sidebar (Dec 12: three Netto's Game Room items about unrelated games ran in D).
     {"name": "Sim games (Google News)", "sections": "D", "google_news": True, "merge": True, "priority_hours": 72,
      "home": "https://news.google.com/search?q=Planet+Coaster+2",
+     "title_filter": r"Planet Coaster|Parkitect|Theme Park Tycoon|Metaparks|NoLimits|Roller ?Coaster Tycoon",
      "feeds": ["https://news.google.com/rss/search?q=%22Planet+Coaster%22+when:3d&hl=en-US&gl=US&ceid=US:en",
                "https://news.google.com/rss/search?q=(Parkitect+OR+%22Theme+Park+Tycoon+2%22+OR+Metaparks+OR+%22NoLimits+2%22+OR+%22RollerCoaster+Tycoon%22)+when:3d&hl=en-US&gl=US&ceid=US:en"]},
+    # Gaming watchlist (Pasqual, Dec 12), after the theme park sims: Frontier sims, Disney/Universal games,
+    # Nintendo first-party, the official F1 games, The Simpsons: Hit & Run, and major hardware announcements.
+    # Not must-account (high volume); the title must name one of these, so other games never enter the pool.
+    {"name": "Gaming watchlist (Google News)", "sections": "D", "google_news": True, "merge": True,
+     "home": "https://news.google.com/search?q=Planet+Zoo+2",
+     "title_filter": r"Planet Zoo|Jurassic World Evolution|Frontier Developments|Dreamlight Valley|Disney Speedstorm|"
+                     r"Lucasfilm Games|Marvel Games|Disney (game|Interactive)|Universal (Games|Studios game)|"
+                     r"Nintendo|Pok[eé]mon|Animal Crossing|Switch 2|Mario|Zelda|"
+                     r"EA Sports F1|F1 2[5-9]\b|F1 Manager|F1 (video ?)?game|"
+                     r"Simpsons.{0,20}Hit (&|and) Run|Hit (&|and) Run.{0,30}Simpsons|"
+                     r"PlayStation 6|\bPS6\b|next[- ]gen(eration)? Xbox|new console",
+     "feeds": ["https://news.google.com/rss/search?q=(%22Planet+Zoo%22+OR+%22Jurassic+World+Evolution%22+OR+%22Frontier+Developments%22)+when:3d&hl=en-US&gl=US&ceid=US:en",
+               "https://news.google.com/rss/search?q=(%22Disney+Dreamlight+Valley%22+OR+%22Disney+Speedstorm%22+OR+%22Lucasfilm+Games%22+OR+%22Marvel+Games%22+OR+%22Disney+game%22+OR+%22Universal+Games%22)+when:3d&hl=en-US&gl=US&ceid=US:en",
+               "https://news.google.com/rss/search?q=(%22Nintendo+Direct%22+OR+%22Nintendo+announces%22+OR+%22Nintendo+reveals%22+OR+%22Pok%C3%A9mon+Presents%22+OR+%22Animal+Crossing%22+OR+%22Switch+2+Lite%22)+when:2d&hl=en-US&gl=US&ceid=US:en",
+               "https://news.google.com/rss/search?q=(%22EA+Sports+F1%22+OR+%22F1+Manager%22+OR+%22F1+game%22+OR+%22F1+27%22)+when:3d&hl=en-US&gl=US&ceid=US:en",
+               "https://news.google.com/rss/search?q=Simpsons+(%22Hit+%26+Run%22+OR+%22Hit+and+Run%22)+when:3d&hl=en-US&gl=US&ceid=US:en",
+               "https://news.google.com/rss/search?q=(%22PlayStation+6%22+OR+%22next-gen+Xbox%22+OR+%22new+Nintendo+console%22)+announced+when:2d&hl=en-US&gl=US&ceid=US:en"]},
     # Creators Pasqual follows: leads for D. A video counts only with an official tie (preview access, teaser, reveal);
     # otherwise it stays a lead, Unconfirmed, or is skipped as creator chatter.
     {"name": "Sim creators (YouTube)", "sections": "D", "merge": True, "priority_hours": 30, "home": "https://www.youtube.com/@PlanetCoaster",
@@ -617,7 +637,9 @@ def add_excerpts(cands):
             and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]))
             and not (c["outlet"] == "Marca" and not MARCA_KEEP.search(c["title"]))]
     todo.sort(key=lambda c: (not c.get("must_account"), not c.get("villarreal"),
-                             not any(x in c.get("sections", "") for x in ("C", "D")), c["age_hours"]))
+                             not (any(x in c.get("sections", "") for x in ("C", "D"))
+                                  and c["outlet"] != "Gaming watchlist (Google News)"),  # high volume: no boost
+                             c["age_hours"]))
     todo = todo[:EXCERPT_MAX]
 
     pages = {}
