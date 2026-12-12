@@ -66,7 +66,7 @@ SCORE_RE = re.compile(r"(?<![\d/-])\b\d{1,2}\s?[-–]\s?\d{1,2}\b(?!\s?[-–/]\s
 NOT_MATCH_RE = re.compile(r"pron[oó]stico|previa|apuestas|cuotas|d[oó]nde ver|alineaciones|preview|prediction|odds|"
                           r"alev[ií]n|infantil|cadete|benjam[ií]n|juvenil|villarreal cf \W?c\W|villarreal c\b", re.I)
 EXCERPT_HOURS = 48       # article pages fetched for an excerpt when the item is this fresh
-EXCERPT_MAX = 450        # cap on article fetches per run
+EXCERPT_MAX = 500        # cap on article fetches per run
 COMMON_FEED_PATHS = ["/feed/", "/feed", "/rss", "/rss.xml", "/atom.xml", "/index.xml"]
 
 # sections: A Disney Parks, B Industry, C Rumors, D Sim/Gaming, E Tech, F F1/Villarreal, G Film/TV
@@ -636,10 +636,11 @@ def add_excerpts(cands):
             and not re.search(r"youtube\.com|youtu\.be", c["url"])  # YouTube answers 429; the feed description is used
             and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]))
             and not (c["outlet"] == "Marca" and not MARCA_KEEP.search(c["title"]))]
-    todo.sort(key=lambda c: (not c.get("must_account"), not c.get("villarreal"),
-                             not (any(x in c.get("sections", "") for x in ("C", "D"))
-                                  and c["outlet"] != "Gaming watchlist (Google News)"),  # high volume: no boost
-                             c["age_hours"]))
+    # Gaming watchlist is high volume (one big announcement brings 100+ articles): it only gets the budget left over,
+    # so it never takes article text from the other sections.
+    todo.sort(key=lambda c: (c["outlet"] == "Gaming watchlist (Google News)",
+                             not c.get("must_account"), not c.get("villarreal"),
+                             not any(x in c.get("sections", "") for x in ("C", "D")), c["age_hours"]))
     todo = todo[:EXCERPT_MAX]
 
     pages = {}
