@@ -64,7 +64,12 @@ BOILER_RE = re.compile(r"^(for [\w .&'-]{2,30} fans\.|want to bookmark|this is r
                        r"|has over \d+ years'? experience|graduated from the university", re.I)
 SCORE_RE = re.compile(r"(?<![\d/-])\b\d{1,2}\s?[-–]\s?\d{1,2}\b(?!\s?[-–/]\s?\d)|\b(vence|gana|cae|pierde|empata|golea|remonta|derrota|victoria|empate|resumen|cr[oó]nica)\b", re.I)
 NOT_MATCH_RE = re.compile(r"pron[oó]stico|previa|apuestas|cuotas|d[oó]nde ver|alineaciones|preview|prediction|odds|"
-                          r"alev[ií]n|infantil|cadete|benjam[ií]n|juvenil|villarreal cf \W?c\W|villarreal c\b", re.I)
+                          r"alev[ií]n|infantil|cadete|benjam[ií]n|juvenil|villarreal cf \W?c\W|villarreal c\b|"
+                          r"\bsub-?1\d\b|\bu-?1\d\b|am[eé]rico villarreal", re.I)  # youth teams; a Mexican governor
+# Creator videos whose title is a build, gameplay or livestream episode are not news (spec 3.1 D).
+BUILD_VIDEO_RE = re.compile(r"\b(build(ing|s)?|built|creating|adding|finish(ing|ed)|expanding|making|starting|"
+                            r"livestream|live ?stream|let'?s play|episode|ep\.? ?\d+|part \d+|diorama|meditation|"
+                            r"relaxing|speed ?build|timelapse)\b", re.I)
 EXCERPT_HOURS = 48       # article pages fetched for an excerpt when the item is this fresh
 EXCERPT_MAX = 500        # cap on article fetches per run
 COMMON_FEED_PATHS = ["/feed/", "/feed", "/rss", "/rss.xml", "/atom.xml", "/index.xml"]
@@ -397,6 +402,9 @@ def parse_feed(xml_bytes):
     return items
 
 
+SOCIAL_RE = re.compile(r"facebook\.com|twitter\.com|x\.com/|instagram\.com|bsky\.app|threads\.net|patreon\.com", re.I)
+
+
 class ScreamscapeParser(HTMLParser):
     """Screamscape groups headlines under 'News Update: M/D/YYYY' lines. Its links go to topic
     pages (one page per park or company), not to single articles. Text is accumulated across
@@ -452,7 +460,7 @@ class ScreamscapeParser(HTMLParser):
                 self.undated += 1
                 if not self.undated_context:
                     self.undated_context = " ".join(self.buf.split())[-120:]
-            if self.cur and a["href"] and len(title) > 15:
+            if self.cur and a["href"] and len(title) > 15 and not SOCIAL_RE.search(a["href"]):
                 self.items.append({"title": title, "url": a["href"], "published": self.cur,
                                    "note": "topic page, not an article link; date is date-only"})
 
@@ -630,9 +638,15 @@ def resolve_gnews_links(cands):
     return done, len(todo)
 
 
+def excerpt_hours(c):
+    """Date-only items are stamped noon UTC of their day; give them a day more so a Screamscape update from two
+    days ago still gets its paragraph (it was ~50h old at scan time and fell outside 48h)."""
+    return EXCERPT_HOURS + 24 if "(date only)" in c.get("published_utc", "") else EXCERPT_HOURS
+
+
 def add_excerpts(cands):
     """Fetch article pages for fresh items so the daily run can write real takes without opening pages itself."""
-    todo = [c for c in cands if c["age_hours"] <= EXCERPT_HOURS and "news.google.com" not in c["url"]
+    todo = [c for c in cands if c["age_hours"] <= excerpt_hours(c) and "news.google.com" not in c["url"]
             and not re.search(r"youtube\.com|youtu\.be", c["url"])  # YouTube answers 429; the feed description is used
             and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]))
             and not (c["outlet"] == "Marca" and not MARCA_KEEP.search(c["title"]))]
@@ -687,7 +701,7 @@ def add_excerpts(cands):
             c["excerpt_error"] = "no article text found"
     # Forum posts and videos: the feed's own description is the readable text.
     for c in cands:
-        if c["age_hours"] <= EXCERPT_HOURS and not c.get("excerpt") and len(c.get("summary") or "") >= 60:
+        if c["age_hours"] <= excerpt_hours(c) and not c.get("excerpt") and len(c.get("summary") or "") >= 60:
             c["excerpt"] = c["summary"][:1000]
             c["excerpt_source"] = "feed description (post or video text)"
             c.pop("excerpt_error", None)
@@ -859,15 +873,66 @@ def is_match_result(title):
     return bool(hits) and not NON_RESULT_RE.search(bare)
 
 
+KEY_SCORE_RE = re.compile(r"(?<![\d/-])\b(\d{1,2})\s?[-–]\s?(\d{1,2})\b(?!\s?[-–/]\s?\d)")
+KEY_STOP = {"villarreal", "cf", "fc", "sad", "club", "laliga", "liga", "copa", "rey", "champions", "league", "europa",
+            "resumen", "resultado", "goles", "gol", "crónica", "cronica", "final", "vivo", "directo", "jornada",
+            "primera", "federación", "partido", "video", "análisis", "analisis", "fotogalería", "highlights", "the",
+            "iñigo", "íñigo", "pérez", "perez", "roig", "groguetes", "submarino", "cerámica", "ceramica", "estadio"}
+
+
+def match_key(title):
+    """(score, nearby proper nouns) for a result title, or None. The nouns next to the score are the opponent
+    (and maybe a scorer), so the same match seen again matches on score plus one of them."""
+    t = re.sub(r"\s+[-|–]\s+[^-|–]+$", "", QUOTE_RE.sub(" ", title))  # drop quotes and the " - Outlet" tail
+    words = re.findall(r"[\w'.]+|[-–]", t)
+    names = set()
+    score = None
+    for m in KEY_SCORE_RE.finditer(t):
+        score = score or "-".join(sorted(m.groups()))
+        pos = len(re.findall(r"[\w'.]+|[-–]", t[:m.start()]))
+        for w in words[max(0, pos - 4):pos + 7]:
+            w = w.strip(".'")
+            if len(w) >= 3 and w[0].isupper() and w.lower() not in KEY_STOP and not w.isdigit():
+                names.add(w.lower())
+    return (score, names) if score and names else None
+
+
+def old_match_keys(out_dir, day):
+    """Match keys flagged in the scan files from 2 to 7 days before today. A result seen there was already
+    due in an earlier issue, so the same score against the same opponent today is a re-indexed old page."""
+    keys = []
+    d0 = datetime.strptime(day, "%Y-%m-%d").date()
+    for back in range(2, 8):
+        path = os.path.join(out_dir, f"candidates_{d0 - timedelta(days=back)}.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = json.load(f).get("candidates", [])
+        except (OSError, ValueError):
+            continue
+        for c in old:
+            k = match_key(c["title"]) if (c.get("match_result") or c.get("old_match")) else None
+            if k:
+                keys.append(k)
+    return keys
+
+
 def write_outputs(results, out_dir, now, hours):
     os.makedirs(out_dir, exist_ok=True)
     day = now.astimezone(PACIFIC).strftime("%Y-%m-%d")
     cands = dedupe(results)
+    old_keys = old_match_keys(out_dir, day)
     for c in cands:  # Villarreal club news from any outlet; a match result inside 30h must make the issue
         if VILLARREAL_RE.search(c["title"]) or "Villarreal (Google News)" in c["outlet"]:
             c["villarreal"] = True
             if c["age_hours"] <= MATCH_HOURS and VILLARREAL_RE.search(c["title"]) and is_match_result(c["title"]):
-                c["match_result"] = True
+                k = match_key(c["title"])
+                if k and any(k[0] == ok[0] and k[1] & ok[1] for ok in old_keys):
+                    c["old_match"] = True  # re-indexed result page of a match flagged 2+ days ago
+                else:
+                    c["match_result"] = True
+        if (c["outlet"] == "Sim creators (YouTube)" and BUILD_VIDEO_RE.search(c["title"])
+                and "planet coaster" not in (c.get("source") or "").lower()):  # the official channel posts trailers
+            c["build_video"] = True
     gn_done, gn_tried = resolve_gnews_links(cands)
     got, tried = add_excerpts(cands)
     counts = {s: sum(r["status"] == s for r in results) for s in ("reached", "partial", "stale", "needs_fetch", "failed")}
@@ -879,6 +944,7 @@ def write_outputs(results, out_dir, now, hours):
                    "must_account": sum(1 for c in cands if c.get("must_account")),
                    "villarreal_items": sum(1 for c in cands if c.get("villarreal")),
                    "villarreal_match_items": sum(1 for c in cands if c.get("match_result")),
+                   "villarreal_old_results": sum(1 for c in cands if c.get("old_match")),
                    "healthy": counts["reached"] + counts["partial"] + counts["stale"] >= MIN_REACHED,
                    "candidates": cands}, f, ensure_ascii=False, indent=1)
 
@@ -889,7 +955,9 @@ def write_outputs(results, out_dir, now, hours):
              f"(items within {EXCERPT_HOURS}h). Priority items to use or explain (Blooloop, IAAPA, "
              f"within {PRIORITY_HOURS}h): {sum(1 for c in cands if c.get('must_account'))}. Villarreal items: "
              f"{sum(1 for c in cands if c.get('villarreal'))}, match results within {MATCH_HOURS}h: "
-             f"{sum(1 for c in cands if c.get('match_result'))}.", "",
+             f"{sum(1 for c in cands if c.get('match_result'))} (old results seen 2+ days ago, not flagged: "
+             f"{sum(1 for c in cands if c.get('old_match'))}). Creator build videos: "
+             f"{sum(1 for c in cands if c.get('build_video'))}.", "",
              "| Outlet | Sections | Status | Items in window | Note |", "|---|---|---|---|---|"]
     for r in results:
         if r["status"] == "failed":

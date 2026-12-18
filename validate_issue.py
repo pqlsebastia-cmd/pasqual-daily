@@ -149,6 +149,9 @@ def check_placement(stories, cands):
             except ValueError:
                 pass
         c = by_url.get(norm(s.get("url")))
+        if c and c.get("build_video"):
+            E.append(f"{who}: a creator build, gameplay or livestream video is not news; put it in skipped as "
+                     "'not relevant: build video'")
         if c:
             secs = set((c.get("sections") or "").replace(" ", "").split(","))
             if secs and secs <= DIGEST and sec in COFFEE and not DISNEY_RE.search(txt):
