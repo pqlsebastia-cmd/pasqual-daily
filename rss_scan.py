@@ -57,7 +57,11 @@ MATCH_HOURS = 24         # a Villarreal result this fresh must run; older result
 PRIORITY_HOURS = 30      # priority outlets (Blooloop, IAAPA): every item this fresh must be used or explained
 # A title with only a result verb (no score) that is really about injuries, transfers or contracts is not a result.
 NON_RESULT_RE = re.compile(r"lesi[oó]n|lesiona|\bbajas?\b|hasta (el )?20\d\d|fichaje|renueva|renovaci[oó]n|contrato|"
-                           r"traspaso|cesi[oó]n|\bpierde a\b|\binjur|\btransfer", re.I)
+                           r"traspaso|cesi[oó]n|\bpierde a\b|\binjur|\btransfer|"
+                           # Dec 20-25 false results: a rival's suspension ("se pierde el Villarreal-Sevilla"),
+                           # the club's accounts ("gana 3,9 millones"), an ex-player's profile ("ya gana títulos")
+                           r"\bse pierden?\b|amarilla|sanci[oó]n|suspend|millones|presupuesto|cuentas|accionistas|"
+                           r"t[ií]tulos?\b|exjugador|excanterano|ex del villarreal|\bcedido", re.I)
 QUOTE_RE = re.compile(r"[“\"«][^”\"»]*[”\"»]")  # a score inside a quote ("ganaremos 4-0") is not a result
 VILLARREAL_RE = re.compile(r"villarreal|submarino groguet|groguets|estadio de la cer[aá]mica", re.I)
 BOILER_RE = re.compile(r"^(for [\w .&'-]{2,30} fans\.|want to bookmark|this is read by an automated voice|sign up|subscribe)"
@@ -65,9 +69,13 @@ BOILER_RE = re.compile(r"^(for [\w .&'-]{2,30} fans\.|want to bookmark|this is r
 SCORE_RE = re.compile(r"(?<![\d/-])\b\d{1,2}\s?[-–]\s?\d{1,2}\b(?!\s?[-–/]\s?\d)|\b(vence|gana|cae|pierde|empata|golea|remonta|derrota|victoria|empate|resumen|cr[oó]nica)\b", re.I)
 NOT_MATCH_RE = re.compile(r"pron[oó]stico|previa|apuestas|cuotas|d[oó]nde ver|alineaciones|preview|prediction|odds|"
                           r"alev[ií]n|infantil|cadete|benjam[ií]n|juvenil|villarreal cf \W?c\W|villarreal c\b|"
-                          r"\bsub-?1\d\b|\bu-?1\d\b|am[eé]rico villarreal", re.I)  # youth teams; a Mexican governor
+                          r"\bsub-?1\d\b|\bu-?1\d\b|am[eé]rico villarreal|"
+                          # Caracol Radio's undated results pages are re-crawled for weeks (Rayo, Celta, and a September
+                          # Dortmund 3-2 flagged Dec 14-24); a real result always has other outlets' reports too
+                          r"resultado, resumen y goles - caracol radio", re.I)  # youth teams; a Mexican governor
 # Creator videos whose title is a build, gameplay or livestream episode are not news (spec 3.1 D).
 BUILD_VIDEO_RE = re.compile(r"\b(build(ing|s)?|built|creating|adding|finish(ing|ed)|expanding|making|starting|"
+                            r"decorat(e|es|ing)|landscap(e|es|ing)|park tour|full tour|"
                             r"livestream|live ?stream|let'?s play|episode|ep\.? ?\d+|part \d+|diorama|meditation|"
                             r"relaxing|speed ?build|timelapse)\b", re.I)
 EXCERPT_HOURS = 48       # article pages fetched for an excerpt when the item is this fresh
@@ -564,6 +572,11 @@ def is_topic_page(url):
     return "screamscape.com/html/" in url
 
 
+def is_frontier_post(url):
+    """Frontier's posts carry only a date, so they were never fetched and ran headline-only (Dec 22-24)."""
+    return "planetcoaster.com/news/" in url
+
+
 WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9']{4,}")
 
 
@@ -610,6 +623,45 @@ def resolve_gnews(url):
     return hit.group(1).encode().decode("unicode_escape") if hit else None
 
 
+NEWSBREAK_WDWNT = "newsbreak.com/wdw-news-today-"
+NEWSBREAK_NOTE = "NewsBreak copy of a WDW News Today post: link the wdwnt.com original (search the headline), never NewsBreak"
+NEWSBREAK_TAIL_RE = re.compile(r"\s+-\s+NewsBreak\b.*$", re.I)
+
+
+def title_key(t):
+    return re.sub(r"[^a-z0-9]+", "", html.unescape(t or "").lower().replace("’", "'"))
+
+
+def resolve_newsbreak(cands, limit=15):
+    """Google News often gives a NewsBreak copy of a WDW News Today post (Dec 20-23 issues linked four of them).
+    Ask WDWNT's WordPress search for the same title and switch to its own link only on an exact title match.
+    The excerpt read from the NewsBreak copy is the same WDWNT text, so it is kept."""
+    todo = [c for c in cands if NEWSBREAK_WDWNT in c["url"] and c["age_hours"] <= 72][:limit]
+    done = 0
+    for c in todo:
+        want = NEWSBREAK_TAIL_RE.sub("", c["title"])
+        try:
+            raw = fetch("https://wdwnt.com/wp-json/wp/v2/posts?per_page=5&_fields=link,title&search=" + quote(want[:120]),
+                        tries=1)
+            posts = json.loads(raw.decode("utf-8", "replace"))
+        except Exception as exc:
+            c["resolve_error"] = ("wdwnt search: " + str(exc))[:80]
+            c["note"] = NEWSBREAK_NOTE
+            continue
+        for post in posts if isinstance(posts, list) else []:
+            link = str(post.get("link") or "")
+            rendered = (post.get("title") or {}).get("rendered", "") if isinstance(post.get("title"), dict) else ""
+            if urlparse(link).netloc.endswith("wdwnt.com") and title_key(rendered) == title_key(want):
+                c["newsbreak_url"], c["url"] = c["url"], link
+                c["title"], c["source"] = want + " - WDW News Today", "WDW News Today"
+                c["note"] = "WDW News Today article (NewsBreak copy replaced; excerpt read from the copy, same text)"
+                done += 1
+                break
+        else:
+            c["note"] = NEWSBREAK_NOTE
+    return done, len(todo)
+
+
 def resolve_gnews_links(cands):
     """Replace Google News redirects on fresh items with the original article link, so the run can read and link it."""
     todo = [c for c in cands if "news.google.com" in c["url"] and c["age_hours"] <= EXCERPT_HOURS]
@@ -648,7 +700,7 @@ def add_excerpts(cands):
     """Fetch article pages for fresh items so the daily run can write real takes without opening pages itself."""
     todo = [c for c in cands if c["age_hours"] <= excerpt_hours(c) and "news.google.com" not in c["url"]
             and not re.search(r"youtube\.com|youtu\.be", c["url"])  # YouTube answers 429; the feed description is used
-            and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]))
+            and ("(date only)" not in c["published_utc"] or is_topic_page(c["url"]) or is_frontier_post(c["url"]))
             and not (c["outlet"] == "Marca" and not MARCA_KEEP.search(c["title"]))]
     # Gaming watchlist is high volume (one big announcement brings 100+ articles): it only gets the budget left over,
     # so it never takes article text from the other sections.
@@ -860,6 +912,12 @@ def dedupe(results):
     return sorted(by_url.values(), key=lambda x: x["age_hours"])
 
 
+def is_score(text):
+    """'3-1' is a score; '25-26' is a season (the club's accounts 'de la 25-26'), never a football score."""
+    nums = [int(x) for x in re.findall(r"\d+", text)]
+    return len(nums) == 2 and max(nums) <= 15
+
+
 def is_match_result(title):
     """True for a title that reports a played match: a score outside quotes, or a result verb in a title
     that is not about an injury, transfer or contract. Previews, betting and youth teams never count."""
@@ -867,8 +925,9 @@ def is_match_result(title):
         return False
     bare = QUOTE_RE.sub(" ", title)
     hits = list(SCORE_RE.finditer(bare))
-    if any(not m.group(1) for m in hits):  # a score such as 3-1
+    if any(not m.group(1) and is_score(m.group(0)) for m in hits):  # a score such as 3-1
         return True
+    hits = [m for m in hits if m.group(1)]
     # only a verb such as "pierde" or "gana": a result unless the title is about an injury, transfer or contract
     return bool(hits) and not NON_RESULT_RE.search(bare)
 
@@ -898,11 +957,12 @@ def match_key(title):
 
 
 def old_match_keys(out_dir, day):
-    """Match keys flagged in the scan files from 2 to 7 days before today. A result seen there was already
-    due in an earlier issue, so the same score against the same opponent today is a re-indexed old page."""
+    """Match keys flagged in the scan files from 1 to 7 days before today. A result flagged there was due in that
+    day's issue (the scan runs before the issue), so the same score against the same opponent today is an old page.
+    Yesterday counts too: on Dec 21 the Osasuna 1-3 of Dec 19 was flagged again a day after it ran."""
     keys = []
     d0 = datetime.strptime(day, "%Y-%m-%d").date()
-    for back in range(2, 8):
+    for back in range(1, 8):
         path = os.path.join(out_dir, f"candidates_{d0 - timedelta(days=back)}.json")
         try:
             with open(path, encoding="utf-8") as f:
@@ -935,6 +995,7 @@ def write_outputs(results, out_dir, now, hours):
             c["build_video"] = True
     gn_done, gn_tried = resolve_gnews_links(cands)
     got, tried = add_excerpts(cands)
+    nb_done, nb_tried = resolve_newsbreak(cands)
     counts = {s: sum(r["status"] == s for r in results) for s in ("reached", "partial", "stale", "needs_fetch", "failed")}
 
     with open(os.path.join(out_dir, f"candidates_{day}.json"), "w", encoding="utf-8") as f:
@@ -951,11 +1012,12 @@ def write_outputs(results, out_dir, now, hours):
     lines = [f"# Coverage {day}", "",
              f"Window: {hours}h. Items kept: {len(cands)}. Outlets: {len(results)}. "
              f"Reached {counts['reached']}, partial {counts['partial']}, stale {counts['stale']}, needs_fetch {counts['needs_fetch']}, "
-             f"failed {counts['failed']}. Google News links resolved: {gn_done} of {gn_tried}. Article excerpts: {got} of {tried} fresh items "
+             f"failed {counts['failed']}. Google News links resolved: {gn_done} of {gn_tried}. "
+             f"NewsBreak copies switched to WDW News Today: {nb_done} of {nb_tried}. Article excerpts: {got} of {tried} fresh items "
              f"(items within {EXCERPT_HOURS}h). Priority items to use or explain (Blooloop, IAAPA, "
              f"within {PRIORITY_HOURS}h): {sum(1 for c in cands if c.get('must_account'))}. Villarreal items: "
              f"{sum(1 for c in cands if c.get('villarreal'))}, match results within {MATCH_HOURS}h: "
-             f"{sum(1 for c in cands if c.get('match_result'))} (old results seen 2+ days ago, not flagged: "
+             f"{sum(1 for c in cands if c.get('match_result'))} (old results flagged 1-7 days ago, not flagged again: "
              f"{sum(1 for c in cands if c.get('old_match'))}). Creator build videos: "
              f"{sum(1 for c in cands if c.get('build_video'))}.", "",
              "| Outlet | Sections | Status | Items in window | Note |", "|---|---|---|---|---|"]

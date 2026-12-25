@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
 Pasqual Daily - check picks.json and the built issue.html before anything is sent.
-    python3 validate_issue.py issue.html picks.json scan_output/candidates_YYYY-MM-DD.json
+    python3 validate_issue.py issue.html picks.json scan_output/candidates_YYYY-MM-DD.json [--history history.json]
 Prints OK and exits 0, or prints one problem per line and exits 1.
+history.json (optional): the archive rows the run read for the repeat check (Part 2.1), as a JSON list of
+objects with Issue Date, Story # and URL (also accepted: date, n, url). With it, a story whose link already ran
+in a live issue needs an "Update: ..." flag, and every "repeat: <date> #<n>" in skipped must name a real row.
 """
 import html
 import json
@@ -116,6 +119,8 @@ RIVAL_RE = re.compile(r"universal|epic universe|six flags|seaworld|busch gardens
                       r"europa.?park|efteling|port ?aventura|puy du fou|chimelong|fantawild|miral|sea ?world|knott|hersheypark", re.I)
 APPLE_RE = re.compile(r"apple|iphone|ipad|\bmac|macos|ios\b|airpods|vision pro|watchos|app store|tim cook", re.I)
 DIGEST, COFFEE = set("ABCD"), set("EFG")
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+THIN_D_GAMES = re.compile(r"planet coaster 2|planet zoo 2", re.I)
 
 
 from datetime import date as _date
@@ -140,24 +145,84 @@ def check_placement(stories, cands):
             E.append(f"{who}: 🍏 is only for Apple stories")
         if sec != "F" and re.search(r"villarreal", s.get("headline") or "", re.I):
             E.append(f"{who}: Villarreal stories go in F")
-        m = re.search(r"/(20\d\d)[/-](\d{1,2})[/-](\d{1,2})/", s.get("url") or "")
+        m = re.search(r"/(20\d\d)[/-](\d{1,2}|[a-z]{3})[/-](\d{1,2})/", (s.get("url") or "").lower())
         if m and ISSUE_DAY and s.get("category") != "Deep Dive":
             try:
-                age = (ISSUE_DAY - _date(int(m[1]), int(m[2]), int(m[3]))).days
+                month = int(m[2]) if m[2].isdigit() else MONTHS.index(m[2]) + 1  # theguardian.com/.../2026/dec/16/
+                age = (ISSUE_DAY - _date(int(m[1]), month, int(m[3]))).days
                 if age > 3:
                     E.append(f"{who}: the article URL is dated {m[1]}-{m[2]}-{m[3]}, {age} days old (limit 3 days unless Deep Dive)")
             except ValueError:
                 pass
         c = by_url.get(norm(s.get("url")))
-        if c and c.get("build_video"):
-            E.append(f"{who}: a creator build, gameplay or livestream video is not news; put it in skipped as "
-                     "'not relevant: build video'")
+        if "newsbreak.com" in (s.get("url") or ""):
+            E.append(f"{who}: a NewsBreak copy; link the original outlet's article (search the headline)")
         if c:
             secs = set((c.get("sections") or "").replace(" ", "").split(","))
             if secs and secs <= DIGEST and sec in COFFEE and not DISNEY_RE.search(txt):
                 E.append(f"{who}: a theme park outlet's item placed in {sec}")
             if secs and secs <= COFFEE and sec in DIGEST and sec != "A":
                 E.append(f"{who}: a {','.join(sorted(secs))} outlet's item placed in {sec}")
+    E += check_build_videos(stories, by_url)
+    return E
+
+
+def check_build_videos(stories, by_url):
+    """Build, gameplay and livestream videos are not news, except one on a thin day (Pasqual, Dec 13): when D has 3 or
+    fewer other stories, exactly one fresh (48h) Planet Coaster 2 or Planet Zoo 2 build video may run."""
+    E = []
+    d = [s for s in stories if s.get("section") == "D"]
+    bv = [s for s in d if (by_url.get(norm(s.get("url"))) or {}).get("build_video")]
+    if not bv:
+        return E
+    if len(bv) > 1:
+        E.append(f"section D: {len(bv)} build videos; the thin-day rule allows one, put the others in skipped as "
+                 "'not relevant: build video'")
+    if len(d) - len(bv) > 3:
+        E.append(f"section D: build video with {len(d) - len(bv)} other stories; it may run only when D has 3 or fewer")
+    for s in bv:
+        c = by_url.get(norm(s.get("url"))) or {}
+        who = f"story {s.get('n')} ({(s.get('headline') or '?')[:40]})"
+        if not THIN_D_GAMES.search(" ".join(str(c.get(k) or "") for k in ("title", "excerpt", "summary"))):
+            E.append(f"{who}: a thin-day build video must be Planet Coaster 2 or Planet Zoo 2")
+        if (c.get("age_hours") or 0) > 48:
+            E.append(f"{who}: a thin-day build video must be within 48 hours (this one is {c.get('age_hours')}h)")
+    return E
+
+
+def load_history(path):
+    rows = json.load(open(path, encoding="utf-8"))
+    if isinstance(rows, dict):
+        rows = rows.get("rows") or rows.get("results") or []
+    out = []
+    for r in rows:
+        d = str(r.get("Issue Date") or r.get("date") or r.get("date:Issue Date:start") or "")[:10]
+        n = r.get("Story #", r.get("n"))
+        u = r.get("URL") or r.get("url") or r.get("userDefined:URL") or ""
+        if d and d >= FIRST_LIVE and not (r.get("Batch") or ""):
+            out.append((d, int(float(n)) if n not in (None, "") else None, norm(u)))
+    return out
+
+
+def check_history(data, stories, history):
+    """Same link as an earlier live issue = same story (Dec 21 #36 and Dec 22 #35 ran one Motorsport.com article twice)."""
+    E = []
+    by_url = {}
+    for d, n, u in history:
+        if u:
+            by_url.setdefault(u, (d, n))
+    for s in stories:
+        hit = by_url.get(norm(s.get("url")))
+        if hit and not (s.get("flags") or "").startswith("Update:"):
+            E.append(f"story {s.get('n')} ({(s.get('headline') or '?')[:40]}): same link ran {hit[0]} #{hit[1]}; drop it "
+                     "or flag 'Update: <new fact>'")
+    rows = {(d, n) for d, n, _ in history}
+    for x in data.get("skipped", []):
+        r = (x.get("reason") or "").lower()
+        if r.startswith("repeat:"):
+            for d, n in re.findall(r"(\d{4}-\d{2}-\d{2})\s*#\s*(\d+)", r):
+                if (d, int(n)) not in rows:
+                    E.append(f"skipped '{(x.get('title') or '')[:40]}': {d} #{n} is not in the history rows")
     return E
 
 
@@ -216,6 +281,11 @@ def check_scan(data, stories, cands, issue_date):
 
 
 if __name__ == "__main__":
+    history_path = None
+    if "--history" in sys.argv:
+        i = sys.argv.index("--history")
+        history_path = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
+        del sys.argv[i:i + 2]
     h = open(sys.argv[1], encoding="utf-8").read()
     data = json.load(open(sys.argv[2], encoding="utf-8"))
     stories = number([dict(s) for s in data["stories"]])
@@ -235,6 +305,11 @@ if __name__ == "__main__":
             errors += check_scan(data, stories, cands, issue_date)
     ISSUE_DAY = issue_date
     errors += check_placement(stories, cands)
+    if history_path:
+        try:
+            errors += check_history(data, stories, load_history(history_path))
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            print(f"WARNING: history file not readable ({exc}); repeat-link check skipped. Say so in the coverage notes.")
     if issue_date is None:
         errors.append('date must look like "Thursday, November 26, 2026"')
     if not data.get("coverage"):
