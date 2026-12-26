@@ -912,6 +912,24 @@ def dedupe(results):
     return sorted(by_url.values(), key=lambda x: x["age_hours"])
 
 
+# Pasqual, Dec 25: Villarreal results are first team only. Villarreal B and the women's team are not match results.
+RESERVE_TITLE_RE = re.compile(r"villarreal b\b|femenin|\bwomen\b|filial|groguetes b\b", re.I)
+RESERVE_TEXT_RE = re.compile(r"villarreal b\b|femenin|filial", re.I)
+
+
+def unflag_reserve_results(cands):
+    """After excerpts are in: a flagged result whose title, or the first lines of its text, names Villarreal B, the
+    filial or the women's team is not a first-team match (the club's own B-team reports omit the B in the title)."""
+    n = 0
+    for c in cands:
+        if c.get("match_result") and (RESERVE_TITLE_RE.search(c["title"])
+                                      or RESERVE_TEXT_RE.search((c.get("excerpt") or "")[:300])):
+            c.pop("match_result")
+            c["reserve_or_women_result"] = True
+            n += 1
+    return n
+
+
 def is_score(text):
     """'3-1' is a score; '25-26' is a season (the club's accounts 'de la 25-26'), never a football score."""
     nums = [int(x) for x in re.findall(r"\d+", text)]
@@ -996,6 +1014,7 @@ def write_outputs(results, out_dir, now, hours):
     gn_done, gn_tried = resolve_gnews_links(cands)
     got, tried = add_excerpts(cands)
     nb_done, nb_tried = resolve_newsbreak(cands)
+    reserve = unflag_reserve_results(cands)
     counts = {s: sum(r["status"] == s for r in results) for s in ("reached", "partial", "stale", "needs_fetch", "failed")}
 
     with open(os.path.join(out_dir, f"candidates_{day}.json"), "w", encoding="utf-8") as f:
@@ -1006,6 +1025,7 @@ def write_outputs(results, out_dir, now, hours):
                    "villarreal_items": sum(1 for c in cands if c.get("villarreal")),
                    "villarreal_match_items": sum(1 for c in cands if c.get("match_result")),
                    "villarreal_old_results": sum(1 for c in cands if c.get("old_match")),
+                   "villarreal_reserve_or_women_results": reserve,
                    "healthy": counts["reached"] + counts["partial"] + counts["stale"] >= MIN_REACHED,
                    "candidates": cands}, f, ensure_ascii=False, indent=1)
 
@@ -1018,7 +1038,8 @@ def write_outputs(results, out_dir, now, hours):
              f"within {PRIORITY_HOURS}h): {sum(1 for c in cands if c.get('must_account'))}. Villarreal items: "
              f"{sum(1 for c in cands if c.get('villarreal'))}, match results within {MATCH_HOURS}h: "
              f"{sum(1 for c in cands if c.get('match_result'))} (old results flagged 1-7 days ago, not flagged again: "
-             f"{sum(1 for c in cands if c.get('old_match'))}). Creator build videos: "
+             f"{sum(1 for c in cands if c.get('old_match'))}; Villarreal B or women's results, first team only: {reserve}). "
+             f"Creator build videos: "
              f"{sum(1 for c in cands if c.get('build_video'))}.", "",
              "| Outlet | Sections | Status | Items in window | Note |", "|---|---|---|---|---|"]
     for r in results:
