@@ -154,6 +154,17 @@ def check_placement(stories, cands):
                     E.append(f"{who}: the article URL is dated {m[1]}-{m[2]}-{m[3]}, {age} days old (limit 3 days unless Deep Dive)")
             except ValueError:
                 pass
+        # Mickey Visit ends its links with the publish date; Google News re-served the Dec 20 roundup as Dec 27 (Dec 29 #25)
+        m = re.search(r"mickeyvisit\.com/.*-([a-z]+)-(\d{1,2})-(20\d\d)/?$", (s.get("url") or "").lower().split("?")[0])
+        if m and ISSUE_DAY and m[1][:3] in MONTHS:
+            try:
+                age = (ISSUE_DAY - _date(int(m[3]), MONTHS.index(m[1][:3]) + 1, int(m[2]))).days
+                if age > 3:
+                    E.append(f"{who}: the Mickey Visit link is dated {m[1]} {m[2]}, {age} days old (limit 3 days)")
+            except ValueError:
+                pass
+        if re.search(r"\\u00|\*\||%7cemail%7c", (s.get("url") or "").lower()):
+            E.append(f"{who}: the link has leftover tracking or escape code; remove it")
         c = by_url.get(norm(s.get("url")))
         if "newsbreak.com" in (s.get("url") or ""):
             E.append(f"{who}: a NewsBreak copy; link the original outlet's article (search the headline)")

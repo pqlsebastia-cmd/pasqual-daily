@@ -61,6 +61,7 @@ NON_RESULT_RE = re.compile(r"lesi[oó]n|lesiona|\bbajas?\b|hasta (el )?20\d\d|fi
                            # Dec 20-25 false results: a rival's suspension ("se pierde el Villarreal-Sevilla"),
                            # the club's accounts ("gana 3,9 millones"), an ex-player's profile ("ya gana títulos")
                            r"\bse pierden?\b|amarilla|sanci[oó]n|suspend|millones|presupuesto|cuentas|accionistas|"
+                           r"\bsorteo|\bconcurso|gana un viaje|"  # a newspaper raffle for match tickets, flagged Dec 30
                            r"t[ií]tulos?\b|exjugador|excanterano|ex del villarreal|\bcedido", re.I)
 QUOTE_RE = re.compile(r"[“\"«][^”\"»]*[”\"»]")  # a score inside a quote ("ganaremos 4-0") is not a result
 VILLARREAL_RE = re.compile(r"villarreal|submarino groguet|groguets|estadio de la cer[aá]mica", re.I)
@@ -75,7 +76,7 @@ NOT_MATCH_RE = re.compile(r"pron[oó]stico|previa|apuestas|cuotas|d[oó]nde ver|
                           r"resultado, resumen y goles - caracol radio", re.I)  # youth teams; a Mexican governor
 # Creator videos whose title is a build, gameplay or livestream episode are not news (spec 3.1 D).
 BUILD_VIDEO_RE = re.compile(r"\b(build(ing|s)?|built|creating|adding|finish(ing|ed)|expanding|making|starting|"
-                            r"decorat(e|es|ing)|landscap(e|es|ing)|park tour|full tour|"
+                            r"planning|designing|ambience|decorat(e|es|ing)|landscap(e|es|ing)|park tour|full tour|"
                             r"livestream|live ?stream|let'?s play|episode|ep\.? ?\d+|part \d+|diorama|meditation|"
                             r"relaxing|speed ?build|timelapse)\b", re.I)
 EXCERPT_HOURS = 48       # article pages fetched for an excerpt when the item is this fresh
@@ -311,12 +312,16 @@ def url_key(u):
     return u.split("?")[0].rstrip("/")
 
 
+TRACKING = ("utm_", "adt_ei=", "si=", "ref_=", "fbclid=", "gclid=")
+
+
 def strip_tracking(u):
-    """Drop utm_* tracking parameters so links are clean and match the archive."""
+    """Drop tracking parameters (utm_*, WDWNT's adt_ei=*|EMAIL|*, YouTube's si, IMDb's ref_) so links are clean and
+    match the archive."""
     if "?" not in u or "news.google.com" in u:
         return u
     base, q = u.split("?", 1)
-    keep = [x for x in q.split("&") if x and not x.lower().startswith("utm_")]
+    keep = [x for x in q.split("&") if x and not x.lower().startswith(TRACKING)]
     return base + ("?" + "&".join(keep) if keep else "")
 
 
@@ -580,6 +585,32 @@ def is_frontier_post(url):
 WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9']{4,}")
 
 
+STAMP_RE = re.compile(r"\((\d{1,2})/(\d{1,2})/(\d{4})\)")
+TOPIC_DAYS = 14
+
+
+def fresh_paragraphs(paras, today):
+    """Screamscape pages keep years of items. Keep a paragraph only if its newest (m/d/yyyy) stamp is recent, or if it
+    has no stamp and directly follows a recent item. Without this, WinterFest (Dec 27) got a 2025 guest survey as its
+    text and the 2027 Halloween talk (Dec 28) got a December 2025 rumor."""
+    out, follows = [], False
+    for t in paras:
+        days = []
+        for m, d, y in STAMP_RE.findall(t):
+            try:
+                days.append((today - datetime(int(y), int(m), int(d)).date()).days)
+            except ValueError:
+                pass
+        if days:
+            ok = min(days) <= TOPIC_DAYS
+            follows = ok and "THE LATEST" not in t  # the headline list at the top of the page is not an item
+        else:
+            ok, follows = follows, False
+        if ok:
+            out.append(t)
+    return out
+
+
 def best_paragraphs(title, paras, n=2):
     """On a topic page with many items, keep the paragraphs that share the most words with the headline."""
     want = {w.lower() for w in WORD_RE.findall(title)}
@@ -620,7 +651,12 @@ def resolve_gnews(url):
     with urlopen(req, timeout=TIMEOUT) as resp:
         txt = resp.read(200_000).decode("utf-8", "replace")
     hit = re.search(r'\[\\"garturlres\\",\\"(https?://.+?)\\"', txt)
-    return hit.group(1).encode().decode("unicode_escape") if hit else None
+    return unescape_url(hit.group(1)) if hit else None
+
+
+def unescape_url(u):
+    """Google sends the link JSON-escaped twice, so '=' arrives as \\\\u003d. One decode left '?si\\u003d...' in links."""
+    return re.sub(r"\\+u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), u).replace("\\", "")
 
 
 NEWSBREAK_WDWNT = "newsbreak.com/wdw-news-today-"
@@ -664,7 +700,10 @@ def resolve_newsbreak(cands, limit=15):
 
 def resolve_gnews_links(cands):
     """Replace Google News redirects on fresh items with the original article link, so the run can read and link it."""
-    todo = [c for c in cands if "news.google.com" in c["url"] and c["age_hours"] <= EXCERPT_HOURS]
+    # Items the run must account for are resolved at any age: on Jan 1 a 63h-old one kept its Google link, so the
+    # repeat check could not match it to the story that ran the day before.
+    todo = [c for c in cands if "news.google.com" in c["url"]
+            and (c["age_hours"] <= EXCERPT_HOURS or c.get("must_account"))]
     todo.sort(key=lambda c: c["age_hours"])
     by_outlet = {}
     for c in todo:
@@ -733,7 +772,7 @@ def add_excerpts(cands):
             continue
         meta, paras = pages[c["url"]]
         if is_topic_page(c["url"]):
-            paras, meta = best_paragraphs(c["title"], paras), ""
+            paras, meta = best_paragraphs(c["title"], fresh_paragraphs(paras, datetime.now(PACIFIC).date())), ""
         dom = urlparse(c["url"]).netloc
         keep, size = [], 0
         for t in paras:
@@ -1008,7 +1047,9 @@ def write_outputs(results, out_dir, now, hours):
                     c["old_match"] = True  # re-indexed result page of a match flagged 2+ days ago
                 else:
                     c["match_result"] = True
-        if (c["outlet"] == "Sim creators (YouTube)" and BUILD_VIDEO_RE.search(c["title"])
+        creator = c["outlet"] == "Sim creators (YouTube)" or (  # the same kind of video found through Google News
+            "Sim games" in c["outlet"] and c["title"].endswith("- YouTube"))
+        if (creator and BUILD_VIDEO_RE.search(c["title"])
                 and "planet coaster" not in (c.get("source") or "").lower()):  # the official channel posts trailers
             c["build_video"] = True
     gn_done, gn_tried = resolve_gnews_links(cands)
